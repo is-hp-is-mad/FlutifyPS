@@ -18,9 +18,26 @@ test('real client IP requires a trusted peer and traverses XFF from the right', 
   assert.throws(() => trustedProxyList(['0.0.0.0/nope']));
 });
 
-test('headers remove hop-by-hop, Connection-nominated, credentials and real IP', () => {
-  const headers = stripHeaders({ connection: 'keep-alive, X-Remove', 'x-remove': 'secret', 'transfer-encoding': 'chunked', 'content-length': '123', 'cf-connecting-ip': '192.0.2.1', forwarded: 'for=192.0.2.1', 'x-forwarded-prefix': 'private', 'x-proxy-pass': 'secret', authorization: 'Bearer upstream', range: 'bytes=1-2' }, { request: true, strip: new Set(['x-proxy-pass']) });
-  assert.deepEqual(headers, { authorization: 'Bearer upstream', range: 'bytes=1-2' });
+test('headers remove hop-by-hop, Connection-nominated, credentials, Cloudflare and proxy headers', () => {
+  const headers = stripHeaders({
+    connection: 'keep-alive, X-Remove',
+    'x-remove': 'secret',
+    'transfer-encoding': 'chunked',
+    'content-length': '123',
+    'cf-connecting-ip': '192.0.2.1',
+    'cf-ipcountry': 'CN',
+    'cf-ray': '8f123456789abcde-HKG',
+    'cf-visitor': '{"scheme":"https"}',
+    'cdn-loop': 'cloudflare',
+    via: '1.1 cloudflare',
+    forwarded: 'for=192.0.2.1',
+    'x-forwarded-prefix': 'private',
+    'x-proxy-pass': 'secret',
+    cookie: '__cf_bm=token123; sp_dc=user_session; cf_clearance=clear123',
+    authorization: 'Bearer upstream',
+    range: 'bytes=1-2'
+  }, { request: true, strip: new Set(['x-proxy-pass']) });
+  assert.deepEqual(headers, { authorization: 'Bearer upstream', cookie: 'sp_dc=user_session', range: 'bytes=1-2' });
 });
 
 test('constant-length credential comparison and log redaction', () => {

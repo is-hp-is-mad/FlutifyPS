@@ -131,11 +131,12 @@ test('FlutifyPS HTTPS, WebSocket and tunnel integration', { timeout: 60000 }, as
     for (const host of ['%E0%A4%A', 'localhost:0', 'localhost:65536', '127.0.0.1', 'a'.repeat(254), 'evil.example.com', 'localhost%2Fbad']) assert.equal((await request(port, `/test-assets/${host}/`)).status, 404);
     const ping = await request(port, '/test-assets/__ping'); assert.equal(ping.status, 200); assert.deepEqual(JSON.parse(ping.body), { ok: true });
   });
-  await t.test('framing, hop headers, credentials and real-IP stripping', async () => {
-    const response = await request(port, target + '/echo', { method: 'POST', body: 'hello', headers: { ...credentials, Connection: 'close, X-Remove', 'X-Remove': 'bad', 'CF-Connecting-IP': '192.0.2.1', 'X-Real-IP': '192.0.2.2', Authorization: 'Bearer upstream', 'Transfer-Encoding': 'chunked' } });
+  await t.test('framing, hop headers, credentials, Cloudflare and real-IP stripping', async () => {
+    const response = await request(port, target + '/echo', { method: 'POST', body: 'hello', headers: { ...credentials, Connection: 'close, X-Remove', 'X-Remove': 'bad', 'CF-Connecting-IP': '192.0.2.1', 'CF-Ray': '8f123456789abcde-HKG', 'CF-IPCountry': 'CN', 'CDN-Loop': 'cloudflare', 'X-Real-IP': '192.0.2.2', Origin: 'https://music.example.com', Referer: 'https://music.example.com/assets', Authorization: 'Bearer upstream', 'Transfer-Encoding': 'chunked' } });
     const result = JSON.parse(response.body);
     assert.equal(result.body, 'hello'); assert.equal(result.headers.authorization, 'Bearer upstream');
-    for (const key of ['x-proxy-pass', 'x-proxy-user', 'x-remove', 'cf-connecting-ip', 'x-real-ip', 'content-length']) assert.equal(result.headers[key], undefined);
+    for (const key of ['x-proxy-pass', 'x-proxy-user', 'x-remove', 'cf-connecting-ip', 'cf-ray', 'cf-ipcountry', 'cdn-loop', 'x-real-ip', 'origin', 'referer', 'content-length']) assert.equal(result.headers[key], undefined);
+    assert.ok(response.headers['cache-control']?.includes('no-transform'));
     const before = upstreamHits;
     const raw = await rawRequest(port, `POST ${target}/echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n`);
     assert.match(raw.toString(), /^HTTP\/1\.1 400/); assert.equal(upstreamHits, before);

@@ -449,15 +449,33 @@ const STRIP_RESP_HEADERS = new Set(['alt-svc']);
 /** 永远裁剪掉本反代自己的鉴权头，凭据绝不泄漏给上游 */
 const AUTH_STRIP_HEADERS = new Set([USER_HEADER, PASS_HEADER, 'x-proxy-session', 'x-proxy-auth', 'proxy-authorization']);
 
+function isAllowedUpstreamOrigin(val) {
+  try {
+    const host = new URL(val).hostname.toLowerCase();
+    return host.endsWith('.spotify.com') || host === 'spotify.com' ||
+           host.endsWith('.scdn.co') || host === 'scdn.co' ||
+           host.endsWith('.spotifycdn.com') || host === 'spotifycdn.com';
+  } catch {
+    return false;
+  }
+}
+
 function buildUpstreamHeaders(req, target) {
   const headers = stripHeaders(req.headers, { strip: AUTH_STRIP_HEADERS, request: true });
   headers.host = target.host + (target.port !== 443 ? ':' + target.port : '');
+  if (headers.origin && !isAllowedUpstreamOrigin(headers.origin)) delete headers.origin;
+  if (headers.referer && !isAllowedUpstreamOrigin(headers.referer)) delete headers.referer;
   return headers;
 }
 
 function buildResponseHeaders(input, target) {
   const headers = stripHeaders(input, { strip: STRIP_RESP_HEADERS });
   if (COOKIE_REWRITE && headers['set-cookie']) headers['set-cookie'] = [].concat(headers['set-cookie']).map(c => rewriteSetCookie(c, target));
+  if (headers['cache-control']) {
+    if (!headers['cache-control'].includes('no-transform')) headers['cache-control'] += ', no-transform';
+  } else {
+    headers['cache-control'] = 'no-transform';
+  }
   return headers;
 }
 
@@ -728,7 +746,12 @@ function openWebSocket(req, socket, head) {
     let response = 'HTTP/1.1 101 Switching Protocols\r\n';
     for (const [key, value] of Object.entries(responseHeaders)) for (const item of [].concat(value)) response += key + ': ' + item + '\r\n';
     socket.write(response + '\r\n');
-    const stop = () => { socket.destroy(); up.destroy(); };
+    const pingTimer = setInterval(() => {
+      if (socket.destroyed || up.destroyed || !socket.writable) return;
+      try { socket.write(Buffer.from([0x89, 0x00])); } catch (_) {}
+    }, 25000);
+    pingTimer.unref();
+    const stop = () => { clearInterval(pingTimer); socket.destroy(); up.destroy(); };
     socket.on('close', stop); up.on('close', stop); up.on('error', stop);
     socket.setTimeout(WS_IDLE_MS, stop); up.setTimeout(WS_IDLE_MS, stop);
     if (head?.length) socket.unshift(head);
