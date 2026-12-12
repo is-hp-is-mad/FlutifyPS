@@ -32,12 +32,29 @@ test('headers remove hop-by-hop, Connection-nominated, credentials, Cloudflare a
     via: '1.1 cloudflare',
     forwarded: 'for=192.0.2.1',
     'x-forwarded-prefix': 'private',
+    'fcf-connecting-ip': '172.70.49.86',
+    'fucf-loop': '1',
+    'x-request-id': 'req-123',
+    traceparent: '00-00000000000000000000000000000000-0000000000000000-01',
+    'x-proxy-custom': 'leak',
     'x-proxy-pass': 'secret',
+    'x-spotify-connection-id': 'conn-1',
+    'app-platform': 'WebPlayer',
+    'spotify-app-version': '1.3.8.509.g26b6eac7300d',
+    'client-token': 'ct-123',
     cookie: '__cf_bm=token123; sp_dc=user_session; cf_clearance=clear123',
     authorization: 'Bearer upstream',
     range: 'bytes=1-2'
   }, { request: true, strip: new Set(['x-proxy-pass']) });
-  assert.deepEqual(headers, { authorization: 'Bearer upstream', cookie: 'sp_dc=user_session', range: 'bytes=1-2' });
+  assert.deepEqual(headers, {
+    'x-spotify-connection-id': 'conn-1',
+    'app-platform': 'WebPlayer',
+    'spotify-app-version': '1.3.8.509.g26b6eac7300d',
+    'client-token': 'ct-123',
+    authorization: 'Bearer upstream',
+    cookie: 'sp_dc=user_session',
+    range: 'bytes=1-2'
+  });
 });
 
 test('constant-length credential comparison and log redaction', () => {

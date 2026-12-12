@@ -40,6 +40,7 @@ const crypto = require('crypto');
 const { trustedProxyList, clientIp, equalSecret, redact, stripHeaders } = require('./lib/security');
 const { parseEgressProxy, createConnector } = require('./lib/egress');
 const { pipeWsStream } = require('./lib/ws-stream');
+const { createUpstreamClient } = require('./lib/upstream');
 const logSecrets = [];
 
 /* ------------------------ 日志（最先定义，配置加载期就要用） ------------------------ */
@@ -525,7 +526,7 @@ function handleRequest(req, res) {
 
   log('info', `${req.method} https://${target.host}${target.upstreamPath}`);
 
-  const upReq = https.request(opts, upRes => {
+  const upReq = upstreamClient.request(opts, upRes => {
     // 响应开始后放宽空闲超时：媒体大文件（音频/视频）Range / 慢速客户端不被中途切断
     if (upRes.socket) upRes.socket.setTimeout(STREAM_IDLE_MS);
     res.on('close', () => upRes.destroy());
@@ -827,6 +828,15 @@ function makeEgressAgent() {
 }
 
 const upstreamAgent = makeEgressAgent();
+const upstreamClient = createUpstreamClient({
+  connectEgress,
+  http1Agent: upstreamAgent,
+  timeout: UPSTREAM_TIMEOUT,
+  streamIdleMs: STREAM_IDLE_MS,
+  rejectUnauthorized: UPSTREAM_REJECT_UNAUTHORIZED,
+  minVersion: TLS_MIN_VERSION,
+  maxSessions: Number(cfgGet(cfg, 'limits.maxSockets', 64)),
+});
 
 function loadTls() {
   const keyPath = path.resolve(BASE_DIR, envGet('PROXY_TLS_KEY', 'tls.key', 'cert/server.key'));
@@ -897,10 +907,10 @@ let stopping = false;
 function shutdown() {
   if (stopping) return;
   stopping = true;
-  const timer = setTimeout(() => { for (const socket of sockets) socket.destroy(); upstreamAgent.destroy(); process.exit(0); }, Number(cfgGet(cfg, 'timeouts.shutdownMs', 10000)));
+  const timer = setTimeout(() => { for (const socket of sockets) socket.destroy(); upstreamClient.destroy(); upstreamAgent.destroy(); process.exit(0); }, Number(cfgGet(cfg, 'timeouts.shutdownMs', 10000)));
   timer.unref();
   redirectServer?.close(); redirectServer?.closeIdleConnections();
-  server.close(() => { clearTimeout(timer); upstreamAgent.destroy(); process.exit(0); });
+  server.close(() => { clearTimeout(timer); upstreamClient.destroy(); upstreamAgent.destroy(); process.exit(0); });
   server.closeIdleConnections();
 }
 process.on('SIGTERM', shutdown);
